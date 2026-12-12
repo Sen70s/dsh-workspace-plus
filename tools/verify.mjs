@@ -499,8 +499,13 @@ const contribution = captured.contexts[0]
 ok('apply(): the prompt context has a stable name', contribution?.name === host.CONTEXT_NAME, contribution?.name)
 ok('apply(): the prompt context has a finite order', Number.isFinite(contribution?.order), String(contribution?.order))
 ok('apply(): the prompt context renders text per request', typeof contribution?.text === 'function')
+ok('apply(): the prompt context opts out of variable interpolation', contribution?.interpolate === false, String(contribution?.interpolate))
 const sessionArg = { agent: { session: { id: 's-1', header: { cwd: workspaceRoot } } } }
 ok('apply(): the context text carries this session workspace mapping', String(contribution.text(sessionArg)).includes('backend'))
+ok(
+  'apply(): the context text also reads the plain session field',
+  String(contribution.text({ session: { id: 's-1', header: { cwd: workspaceRoot } } })).includes('backend'),
+)
 ok('apply(): the context text is empty without a session', contribution.text({}) === '')
 ok('apply(): the context text is empty for an unrelated workspace', contribution.text({ agent: { session: { header: { cwd: docsDir } } } }) === '')
 ok(
@@ -917,7 +922,13 @@ for (const lang of ['zh', 'en']) {
         if (!deps.includes('webServer')) return
         callback({
           effect: (fn) => fn(),
-          webServer: { register: (route) => { routes.set(route.path, route.handler); return () => {} } },
+          webServer: {
+            register: (route) => {
+              route.handler.auth = route.auth
+              routes.set(route.path, route.handler)
+              return () => {}
+            },
+          },
         })
       },
     }
@@ -978,6 +989,9 @@ for (const lang of ['zh', 'en']) {
   const asyncDenied = noticeRoutes({ admit: async () => ({ rejection: 403 }) })
   const asyncDeniedRead = await callNoticeRoute(asyncDenied, noticeHost.API_PATH)
   ok('notice route: an asynchronous rejection is awaited, not mistaken for an admission', asyncDeniedRead.status === 403, String(asyncDeniedRead.status))
+  const verifierDown = noticeRoutes({ admit: () => ({ rejection: 503 }) })
+  const verifierDownRead = await callNoticeRoute(verifierDown, noticeHost.API_PATH)
+  ok('notice route: a 503 verifier failure is passed through, not folded into 403', verifierDownRead.status === 503 && !verifierDownRead.body.includes('"settings"'), String(verifierDownRead.status))
   const throwing = noticeRoutes({ admit: () => { throw new Error('auth store offline') } })
   const throwingRead = await callNoticeRoute(throwing, noticeHost.API_PATH)
   ok('notice route: fails closed when admit throws', throwingRead.status === 503, String(throwingRead.status))
@@ -1012,6 +1026,14 @@ for (const lang of ['zh', 'en']) {
   const openRoutes = noticeRoutes(undefined)
   const openRefused = await callNoticeRoute(openRoutes, noticeHost.OPEN_PATH)
   ok('notice route: the click target refuses a request without its token', openRefused.status === 403, String(openRefused.status))
+  // The Host's webServer defaults every route to `required` GUI auth and refuses
+  // before the handler runs; the token-only click target must opt out explicitly
+  // (its token check above is unchanged), while the browser routes keep the default.
+  ok('notice route: the click target registers as anonymous for the token-only launcher', openRoutes.get(noticeHost.OPEN_PATH).auth === 'anonymous', String(openRoutes.get(noticeHost.OPEN_PATH).auth))
+  ok(
+    'notice route: the browser routes keep the default required auth',
+    unauth.get(noticeHost.API_PATH).auth === undefined && unauth.get(noticeHost.PENDING_PATH).auth === undefined,
+  )
 
   ok(
     'lib/notice/index.js: no request is admitted merely for coming from this machine',
@@ -2436,6 +2458,12 @@ const sessionRows = {
 }
 const sessionsDouble = { list: { getSnapshot: () => ({ byId: sessionRows }) } }
 
+/** The `uiSession.sessionStatus` service double: the status table itself, by Session id. */
+const sessionStatusDouble = {
+  getSnapshot: () => new Map([['s-1', { running: true, pendingInteraction: undefined, completionUnread: false, completionFailed: false }]]),
+  subscribe: () => () => {},
+}
+
 /**
  * A trigger-registry double with the real duplicate rule (`(trigger, name)` must
  * be unique). Each client context gets its own, because every `apply()` in this
@@ -2515,6 +2543,7 @@ function makeClientCtx({ withUiWorkspace = true, withServices = true } = {}) {
         if (deps.includes('sessions')) scope.sessions = sessionsDouble
         if (deps.includes('inputTriggers')) scope.inputTriggers = triggers
         if (deps.includes('workspaces')) scope.workspaces = archiveWorkspacesDouble
+        if (deps.includes('uiSession.sessionStatus')) scope['uiSession.sessionStatus'] = sessionStatusDouble
         if (deps.includes('locale')) scope.locale = archiveLocaleDouble
         const dispose = callback(scope)
         return typeof dispose === 'function' ? dispose : () => {}
@@ -2559,7 +2588,7 @@ ok(
 // four archive-on-delete seats (workspace projection, dictionary, interceptor,
 // its dialog).
 ok('client apply(): uses ctx.effect for lifecycle ownership', first.effects.length === 13 && first.effects.every((effect) => typeof effect.label === 'string'), String(first.effects.length))
-ok('client apply(): injects the shell directory picker optionally', JSON.stringify(first.serviceInjections) === JSON.stringify(['uiWorkspace', 'sessions', 'inputTriggers', 'sessions,workspaces', 'sessions,workspaces', 'workspaces', 'locale']), first.serviceInjections.join(', '))
+ok('client apply(): injects the shell directory picker optionally', JSON.stringify(first.serviceInjections) === JSON.stringify(['uiWorkspace', 'sessions', 'inputTriggers', 'sessions,workspaces', 'sessions,workspaces,uiSession.sessionStatus', 'workspaces', 'locale']), first.serviceInjections.join(', '))
 
 const names = (kind) => first.contributions.filter((c) => c.options.name === kind)
 ok('client apply(): contributes into known slots only', first.contributions.every((c) => KNOWN_SLOTS[c.options.name] !== undefined), first.contributions.map((c) => c.options.name).join(', '))
@@ -2693,6 +2722,24 @@ ok('folded list: the active-id selector is exported for tests', typeof clientExp
   settleDom()
   ok('folded list: the unfold clears the section it actually marked', !section.classList.contains(foldedClass), section.className)
   seat.dispose()
+
+  // The status table as its own service (the current shell): the installer must
+  // read getSnapshot/subscribe on the service itself, not through a wrapper.
+  const directSeat = clientExports.installCollapsedActiveSessions({
+    sessions: { list: { getSnapshot: () => ({ phase: 'ready', ids: ['s1', 's2'], byId: { s1: { id: 's1' }, s2: { id: 's2' } }, projectionsBySession: {} }), subscribe: () => () => {} } },
+    workspaces: {
+      list: {
+        getSnapshot: () => ({ phase: 'ready', items: [{ workspaceId: 'ws-1', path: 'D:\\proj', sessionIds: ['s1', 's2'] }], archivedSessionIds: [] }),
+        subscribe: () => () => {},
+      },
+    },
+    uiSession: { getSnapshot: () => statuses, subscribe: () => () => {} },
+  })
+  settleDom()
+  clickRow()
+  settleDom()
+  ok('folded list: the direct uiSession.sessionStatus service drives the fold', section.classList.contains(foldedClass), section.className)
+  directSeat.dispose()
   body.children = body.children.filter((child) => child !== host)
 }
 {
