@@ -5,7 +5,7 @@
 [![开放插件市场](https://img.shields.io/endpoint?url=https%3A%2F%2Fdshopen.org%2Fbadge%2Fdsh-workspace-plus.json)](https://dshopen.org/zh/plugins/dsh-workspace-plus/)
 [![license](https://img.shields.io/npm/l/dsh-workspace-plus.svg)](https://github.com/Sen70s/dsh-workspace-plus/blob/main/LICENSE)
 
-**当前版本 `v0.10.0`** · 要求 DSH `^0.3.0-rc.1`（已对照最新版适配：notice 点击路由声明 `auth:'anonymous'` 以配合 Host 默认 `required` 路由授权、上下文不再被插值改写）
+**当前版本 `v0.10.1`** · 要求 DSH `^0.3.0-rc.1`（已对照最新版适配：workspace+ 与 notice 的 HTTP 路由等待 `webServer` 与 `connection` 注入就绪后注册，客户端按真实 HTTP 状态诊断失败；notice 点击路由声明 `auth:'anonymous'` 以配合 Host 默认 `required` 路由授权、上下文不再被插值改写）
 
 DeepSeek Harness（DSH）的插件。一个插件，两个子功能，插件页里各占一行、可单独启停。
 
