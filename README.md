@@ -5,7 +5,7 @@
 [![开放插件市场](https://img.shields.io/endpoint?url=https%3A%2F%2Fdshopen.org%2Fbadge%2Fdsh-workspace-plus.json)](https://dshopen.org/zh/plugins/dsh-workspace-plus/)
 [![license](https://img.shields.io/npm/l/dsh-workspace-plus.svg)](https://github.com/Sen70s/dsh-workspace-plus/blob/main/LICENSE)
 
-**当前版本 `v0.10.1`** · 要求 DSH `^0.3.0-rc.1`（已对照最新版适配：workspace+ 与 notice 的 HTTP 路由等待 `webServer` 与 `connection` 注入就绪后注册，客户端按真实 HTTP 状态诊断失败；notice 点击路由声明 `auth:'anonymous'` 以配合 Host 默认 `required` 路由授权、上下文不再被插值改写）
+**当前版本 `v0.10.2`** · 要求 DSH `^0.4.0-alpha.1`（已适配 DSH 0.4：工作区主目录改由 Workspace 的默认环境解析，客户端改用新版 `uiSession:sessionStatus` 关联服务键，并兼容新版「删除」按钮的删除工作区确认；workspace+ 与 notice 的 HTTP 路由仍等待 `webServer` 与 `connection` 注入就绪后注册，客户端按真实 HTTP 状态诊断失败）
 
 DeepSeek Harness（DSH）的插件。一个插件，两个子功能，插件页里各占一行、可单独启停。
 
@@ -28,7 +28,7 @@ dsh plugin --profile desktop add dsh-workspace-plus
 
 ## workspace+：一个工作区，多个目录
 
-一个工作区（DSH 里 = 一个目录）装不下真实项目。前后端分两个仓库、文档在第三个目录时，把这三个目录登记成标签，agent 就不再需要你每次手写绝对路径。
+真实项目常会横跨多个目录：前后端分两个仓库、文档在第三个目录时，把额外目录登记成标签，agent 就不再需要你每次手写绝对路径。DSH 0.4 的工作区自身也可以拥有多目录环境；workspace+ 的标签、备注、上下文映射与 `@` 引用仍可用于原生环境之外的目录。
 
 **1. 打开弹窗。** 鼠标停在侧边栏任意工作区那一行，操作区会多出一个文件夹图标，点它。
 
@@ -55,7 +55,7 @@ agent 直接去 D:\proj\backend，不会因为旁边有个 backend-legacy 而改
 
 也可以直接在对话里让 agent 管：「把 `D:\proj\backend` 记成 backend，说明写后端 API」「现在有哪些标签？」「backend 改指向 `D:\proj\backend-v2`」「删掉 docs」。
 
-> **建议把工作区建在几个项目的共同父目录上**，标签都放进去。DSH 的沙箱只认工作区根目录为可写根，根目录之外的目录只能读，agent 每次越界写入都要你批准一次。
+> **建议把工作区建在几个项目的共同父目录上**，标签都放进去。DSH 的沙箱只认工作区主目录（以及工作区环境里列出的目录）为可写根；本插件登记的标签不会自动加入工作区环境，根目录之外的标签目录通常只能读，agent 每次越界写入都要你批准一次。
 
 ## 侧栏工作区按最近对话排序
 
@@ -119,7 +119,7 @@ DSH 删除工作区时并不删对话：那些会话会失去归属，堆到侧�
 node tools/verify.mjs
 ```
 
-704 项断言，覆盖 manifest、patch 层、宿主半（先穷举两个子功能注册的每条路由，再逐个写操作验证：认证服务缺失时一律 503、状态文件一个字节都不变，`/workspaceplus/api`、`/dsh-notice/api`、`/dsh-notice/api/pending` 都在内；含工作区排序开关与冷却分钟数的设置往返）、浏览器半、工作区行按钮、`@` 候选源、弹窗形状、删除工作区时的归档拦截（含长按与回放）、侧栏工作区排序（只认真正开始的工作、文件夹忙时不排、冷却窗口、`insertBefore` 提交、开关关掉后不再重排）、以及通知点击启动器的编译与回退（含真实 `csc.exe` 编译一次并自检）。
+722 项断言，覆盖 manifest、patch 层、宿主半（先穷举两个子功能注册的每条路由，再逐个写操作验证：认证服务缺失时一律 503、状态文件一个字节都不变，`/workspaceplus/api`、`/dsh-notice/api`、`/dsh-notice/api/pending` 都在内；含工作区排序开关与冷却分钟数的设置往返）、浏览器半、工作区行按钮、`@` 候选源、弹窗形状、删除工作区时的归档拦截（含长按与回放）、侧栏工作区排序（只认真正开始的工作、文件夹忙时不排、冷却窗口、`insertBefore` 提交、开关关掉后不再重排）、以及通知点击启动器的编译与回退（含真实 `csc.exe` 编译一次并自检）。
 
 ## 其它
 

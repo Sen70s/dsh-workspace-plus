@@ -85,7 +85,7 @@ ok(
   Array.isArray(pkg.dsh?.client?.inject) && pkg.dsh.client.inject.every((s) => typeof s === 'string'),
   JSON.stringify(pkg.dsh?.client?.inject),
 )
-ok('package.json: engines.dsh declares a compatible host', typeof pkg.engines?.dsh === 'string', pkg.engines?.dsh)
+ok('package.json: engines.dsh targets the running DSH 0.4 release line', pkg.engines?.dsh === '^0.4.0-alpha.1', pkg.engines?.dsh)
 ok('package.json: "files" ships lib, patch and icon', ['lib', 'cordis.patch.yml', 'icon.svg'].every((f) => pkg.files?.includes(f)))
 
 // ---------------------------------------------------------------------------
@@ -411,15 +411,23 @@ writeFileSync(stateFile, `${JSON.stringify(host.normalizeState(state), null, 2)}
 
 const captured = { contexts: [], tools: [], effects: [], route: null, routes: [], warns: [] }
 
-/** The workspace registry double the host half reads when it builds its snapshots. */
+/**
+ * The DSH 0.4 workspace registry double: Workspaces no longer carry `path`;
+ * their main directory lives in the default environment the registry owns.
+ */
+const demoEnvironments = new Map([
+  ['env-default', defaultDir],
+  ['env-1', workspaceRoot],
+])
 const demoRegistry = {
   list: () => [
-    { id: 'ws-default', path: defaultDir, title: '默认工作区' },
-    { id: 'ws-1', path: workspaceRoot, title: 'demo' },
+    { id: 'ws-default', defaultEnvironmentId: 'env-default', title: '默认工作区' },
+    { id: 'ws-1', defaultEnvironmentId: 'env-1', title: 'demo' },
   ],
   // The host half probes the PUBLIC service: `initializeDefault` returns the
   // recorded default without touching the directory resolver.
-  initializeDefault: async () => ({ id: 'ws-default', path: defaultDir, title: '默认工作区' }),
+  initializeDefault: async () => ({ id: 'ws-default', defaultEnvironmentId: 'env-default', title: '默认工作区' }),
+  environments: { mainDirectory: (id) => demoEnvironments.get(id) },
 }
 
 /**
@@ -512,6 +520,13 @@ ok('lib/index.js: apply() logs its activation', logs.some((line) => line.include
 await new Promise((resolve) => setTimeout(resolve, 0))
 
 ok('apply(): contributes exactly one prompt context', captured.contexts.length === 1, captured.contexts.map((c) => c.name).join(', '))
+ok(
+  'workspaceMainDirectory(): resolves the default environment main directory',
+  host.workspaceMainDirectory(demoRegistry, { defaultEnvironmentId: 'env-1' }) === workspaceRoot,
+  String(host.workspaceMainDirectory(demoRegistry, { defaultEnvironmentId: 'env-1' })),
+)
+ok('workspaceMainDirectory(): rejects an unknown environment without throwing', host.workspaceMainDirectory(demoRegistry, { defaultEnvironmentId: 'missing' }) === null)
+ok('workspaceMainDirectory(): tolerates a registry without environments', host.workspaceMainDirectory({}, { defaultEnvironmentId: 'env-1' }) === null)
 const contribution = captured.contexts[0]
 ok('apply(): the prompt context has a stable name', contribution?.name === host.CONTEXT_NAME, contribution?.name)
 ok('apply(): the prompt context has a finite order', Number.isFinite(contribution?.order), String(contribution?.order))
@@ -813,12 +828,13 @@ ok('apply(): works without a workspace registry mounted', captured.tools.length 
 captured.route = null
 let probeCount = 0
 const flakyRegistry = {
-  list: () => [{ id: 'ws-default', path: defaultDir, title: '默认工作区' }],
+  list: () => [{ id: 'ws-default', defaultEnvironmentId: 'env-default', title: '默认工作区' }],
   initializeDefault: async () => {
     probeCount += 1
     if (probeCount === 1) throw new Error('workspace registry is not started yet')
-    return { id: 'ws-default', path: defaultDir, title: '默认工作区' }
+    return { id: 'ws-default', defaultEnvironmentId: 'env-default', title: '默认工作区' }
   },
+  environments: { mainDirectory: () => defaultDir },
 }
 host.apply(makeHostCtx({ registry: flakyRegistry }))
 await new Promise((resolve) => setTimeout(resolve, 0))
@@ -2491,7 +2507,7 @@ const sessionRows = {
 }
 const sessionsDouble = { list: { getSnapshot: () => ({ byId: sessionRows }) } }
 
-/** The `uiSession.sessionStatus` service double: the status table itself, by Session id. */
+/** The `uiSession:sessionStatus` service double: the status table itself, by Session id. */
 const sessionStatusDouble = {
   getSnapshot: () => new Map([['s-1', { running: true, pendingInteraction: undefined, completionUnread: false, completionFailed: false }]]),
   subscribe: () => () => {},
@@ -2547,6 +2563,9 @@ const archiveLocaleDouble = {
     if (ns === 'workspace' && key === 'delete.workspace') return '删除工作区'
     if (ns === 'workspace' && key === 'workspace.defaultName') return '默认工作区'
     if (ns === 'workspace' && key === 'cancel') return '取消'
+    // The real locale falls back to the shared `common` dictionary for
+    // `delete`; DSH 0.4 labels the delete-workspace confirm button with it.
+    if (ns === 'workspace' && key === 'delete') return '删除'
     return key
   },
 }
@@ -2576,7 +2595,7 @@ function makeClientCtx({ withUiWorkspace = true, withServices = true } = {}) {
         if (deps.includes('sessions')) scope.sessions = sessionsDouble
         if (deps.includes('inputTriggers')) scope.inputTriggers = triggers
         if (deps.includes('workspaces')) scope.workspaces = archiveWorkspacesDouble
-        if (deps.includes('uiSession.sessionStatus')) scope['uiSession.sessionStatus'] = sessionStatusDouble
+        if (deps.includes('uiSession:sessionStatus')) scope.uiSession = { sessionStatus: sessionStatusDouble }
         if (deps.includes('locale')) scope.locale = archiveLocaleDouble
         const dispose = callback(scope)
         return typeof dispose === 'function' ? dispose : () => {}
@@ -2621,7 +2640,7 @@ ok(
 // four archive-on-delete seats (workspace projection, dictionary, interceptor,
 // its dialog).
 ok('client apply(): uses ctx.effect for lifecycle ownership', first.effects.length === 13 && first.effects.every((effect) => typeof effect.label === 'string'), String(first.effects.length))
-ok('client apply(): injects the shell directory picker optionally', JSON.stringify(first.serviceInjections) === JSON.stringify(['uiWorkspace', 'sessions', 'inputTriggers', 'sessions,workspaces', 'sessions,workspaces,uiSession.sessionStatus', 'workspaces', 'locale']), first.serviceInjections.join(', '))
+ok('client apply(): injects the shell directory picker optionally', JSON.stringify(first.serviceInjections) === JSON.stringify(['uiWorkspace', 'sessions', 'inputTriggers', 'sessions,workspaces', 'sessions,workspaces,uiSession:sessionStatus', 'workspaces', 'locale']), first.serviceInjections.join(', '))
 
 const names = (kind) => first.contributions.filter((c) => c.options.name === kind)
 ok('client apply(): contributes into known slots only', first.contributions.every((c) => KNOWN_SLOTS[c.options.name] !== undefined), first.contributions.map((c) => c.options.name).join(', '))
@@ -4185,8 +4204,9 @@ ok('parseLabelValue(): reads a complete payload', clientExports.parseLabelValue(
 // so this feature stops that one click, asks whether to archive the Workspace's
 // conversations, and then replays the click so the shell still owns the delete.
 // The tests drive the exact DOM shape the shell's Modal renders: a
-// `[role=dialog][aria-modal=true]` whose aria-label repeats the confirming
-// footer button's label and whose description quotes the Workspace title.
+// `[role=dialog][aria-modal=true]` whose aria-label names the delete dialog,
+// whose footer ends with the shared `delete` button, and whose description
+// quotes the Workspace title.
 ok('archive-on-delete: the overlay id is stable', clientExports.ARCHIVE_DELETE_OVERLAY_ID === 'archive-on-delete', clientExports.ARCHIVE_DELETE_OVERLAY_ID)
 ok('archive-on-delete: the long press is 1.2 s', clientExports.ARCHIVE_DELETE_HOLD_MS === 1200, String(clientExports.ARCHIVE_DELETE_HOLD_MS))
 ok('archive-on-delete: the dialog selector is the shell Modal shape', clientExports.DIALOG_SELECTOR === '[role="dialog"][aria-modal="true"]', clientExports.DIALOG_SELECTOR)
@@ -4197,7 +4217,7 @@ ok('archive-on-delete: the dialog selector is the shell Modal shape', clientExpo
 }
 
 /** One fake shell delete-confirmation dialog, appended to the page body. */
-const makeShellDeleteDialog = ({ title = '删除工作区', confirmLabel = title, description = '', extraFooter = null } = {}) => {
+const makeShellDeleteDialog = ({ title = '删除工作区', confirmLabel = '删除', description = '', extraFooter = null } = {}) => {
   const dialog = fakeDocument.createElement('div')
   dialog.setAttribute('role', 'dialog')
   dialog.setAttribute('aria-modal', 'true')
@@ -4268,6 +4288,13 @@ ok(
   const found = clientExports.findWorkspaceDeleteDialog(fakeDocument)
   ok('archive-on-delete: finds the shell delete confirmation', found !== null && found.workspace.workspaceId === 'ws-1', JSON.stringify(found?.workspace?.workspaceId))
   ok('archive-on-delete: the confirming button is the footer\'s last one', found?.confirm === handle.confirm)
+  handle.close()
+}
+// Older shells repeated the dialog title as the confirm label; keep accepting
+// that shape while DSH 0.4 uses the shared `delete` string.
+{
+  const handle = makeShellDeleteDialog({ confirmLabel: '删除工作区', description: '将把“demo”从工作区列表中移除。' })
+  ok('archive-on-delete: accepts the older title-labelled confirm button', clientExports.findWorkspaceDeleteDialog(fakeDocument) !== null)
   handle.close()
 }
 
