@@ -1,11 +1,28 @@
 # dsh-workspace-plus
 
+> [!WARNING]
+> **已弃用（Deprecated）：** DeepSeek Harness 最新版本（已在 `0.4.0-rc.1` 验证）已经原生支持在同一个工作区中添加多个文件夹，本插件不再维护，也不再发布新版本。
+>
+> **迁移**：升级 DSH 后，在侧栏工作区行的菜单里打开 **编辑工作区…**，用 **添加文件夹** 把其它目录加入同一个工作区，需要时用 **设为主目录** 调整主目录。目录修改对该工作区的全部会话生效（已有会话从下一轮开始使用新目录）；其余可用目录会自动纳入 `workspace-write` 可写范围，并在模型上下文中列出，不需要再登记标签或使用 `@` 引用。
+>
+> 然后卸载本插件（`desktop` 换成你安装时使用的 profile）：
+>
+> ```sh
+> dsh plugin --profile desktop remove dsh-workspace-plus
+> ```
+>
+> 重启 DSH 并刷新页面即可；`~/.dsh/workspaceplus/directories.json` 不再需要，可以删除。
+>
+> **说明**：`workspace+` 的多目录标签、`@` 引用等核心用途已被原生功能取代，删除工作区前的归档确认、侧栏排序、折叠工作区保留活跃对话等附加功能也不再维护；`notice`（Windows 原生通知）子功能仍在本包中、现有版本可继续使用，但整包不再更新。npm 上已标记弃用，开放插件市场等索引会随 npm 弃用标记下架。
+>
+> **English**: Deprecated. DeepSeek Harness now natively supports adding multiple folders to one workspace (**Edit workspace… → Add folder**, with **Set as main directory**). Please uninstall this plugin and use the built-in feature; this package is no longer maintained.
+
 [![npm version](https://img.shields.io/npm/v/dsh-workspace-plus.svg)](https://www.npmjs.com/package/dsh-workspace-plus)
 [![Listed on dsh-plugin.org](https://dsh-plugin.org/badges/listed.svg)](https://dsh-plugin.org/plugins/sen70s/dsh-workspace-plus)
 [![开放插件市场](https://img.shields.io/endpoint?url=https%3A%2F%2Fdshopen.org%2Fbadge%2Fdsh-workspace-plus.json)](https://dshopen.org/zh/plugins/dsh-workspace-plus/)
 [![license](https://img.shields.io/npm/l/dsh-workspace-plus.svg)](https://github.com/Sen70s/dsh-workspace-plus/blob/main/LICENSE)
 
-**当前版本 `v0.10.2`** · 要求 DSH `^0.4.0-alpha.1`（已适配 DSH 0.4：工作区主目录改由 Workspace 的默认环境解析，客户端改用新版 `uiSession:sessionStatus` 关联服务键，并兼容新版「删除」按钮的删除工作区确认；workspace+ 与 notice 的 HTTP 路由仍等待 `webServer` 与 `connection` 注入就绪后注册，客户端按真实 HTTP 状态诊断失败）
+**最终版本 `v0.10.2`（已弃用，不再维护）** · 要求 DSH `^0.4.0-alpha.1`（已适配 DSH 0.4：工作区主目录改由 Workspace 的默认环境解析，客户端改用新版 `uiSession:sessionStatus` 关联服务键，并兼容新版「删除」按钮的删除工作区确认；workspace+ 与 notice 的 HTTP 路由仍等待 `webServer` 与 `connection` 注入就绪后注册，客户端按真实 HTTP 状态诊断失败）
 
 DeepSeek Harness（DSH）的插件。一个插件，两个子功能，插件页里各占一行、可单独启停。
 
@@ -15,6 +32,8 @@ DeepSeek Harness（DSH）的插件。一个插件，两个子功能，插件页�
 | **通知 / notice** | 对话请求权限、询问用户、任务完成、中断、出错时弹 Windows 原生通知，点通知直接回到那个对话 |
 
 ## 安装
+
+> 已弃用：新用户请直接使用 DSH 原生多文件夹工作区，不要再安装本插件；以下内容仅保留给仍在使用的旧版本用户参考。
 
 ```sh
 dsh plugin --profile desktop add dsh-workspace-plus
